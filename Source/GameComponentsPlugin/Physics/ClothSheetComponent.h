@@ -18,6 +18,7 @@ public:
   virtual void Initialize() override;
 
 private:
+  void UpdateCollisionsPreAsync(const plWorldModule::UpdateContext& context);
   void Update(const plWorldModule::UpdateContext& context);
   void UpdateBounds(const plWorldModule::UpdateContext& context);
 };
@@ -60,10 +61,9 @@ PL_DECLARE_REFLECTABLE_TYPE(PL_GAMECOMPONENTS_DLL, plClothSheetFlags);
 
 /// \brief Simulates a rectangular piece of cloth.
 ///
-/// The cloth doesn't interact with the environment and doesn't collide with any geometry.
+/// By default uses LegacyVerlet without world collisions. Opting into the AVBD solver enables
+/// inextensible constraints, shear/bend stiffness, and optional one-way world collisions.
 /// The component samples the wind simulation and applies wind forces to the cloth.
-///
-/// Cloth sheets can be used as decorative elements like flags that blow in the wind.
 class PL_GAMECOMPONENTS_DLL plClothSheetComponent : public plRenderComponent
 {
   PL_DECLARE_COMPONENT_TYPE(plClothSheetComponent, plRenderComponent, plClothSheetComponentManager);
@@ -103,9 +103,9 @@ public:
   /// Sets of how many pieces the cloth is made up.
   ///
   /// More pieces cost more performance to simulate the cloth.
-  /// A size of 32x32 is already quite performance intensive. USe as few segments as possible.
+  /// A size of 32x32 is already quite performance intensive. Use as few segments as possible.
   /// For many cases 8x8 or 12x12 should already be good enough.
-  /// Also the more segments there are, the more the cloth will sag.
+  /// With LegacyVerlet, more segments also increase sag; with AVBD, stretch remains minimal.
   void SetSegments(plVec2U32 vVal);                     // [ property ]
   plVec2U32 GetSegments() const { return m_vSegments; } // [ property ]
 
@@ -126,17 +126,48 @@ public:
   void SetFlags(plBitflags<plClothSheetFlags> flags);                // [ property ]
   plBitflags<plClothSheetFlags> GetFlags() const { return m_Flags; } // [ property ]
 
+  /// Selects the simulation solver for this cloth sheet (LegacyVerlet default, AVBD opt-in).
+  void SetSolver(plEnum<plPhysicsSimulatorSolver> solver);                           // [ property ]
+  plEnum<plPhysicsSimulatorSolver> GetSolver() const { return m_Solver; }            // [ property ]
+
+  /// AVBD iterations per 60 Hz substep (0 uses CVar Physics.Simulators.AvbdIterations).
+  plUInt8 m_uiSolverIterations = 0; // [ property ]
+
+  /// AVBD stretch stiffness (0 = hard/inextensible via Augmented Lagrangian, > 0 = finite stiffness in N/m).
+  float m_fStretchStiffness = 0.0f; // [ property ]
+
+  /// AVBD diagonal shear stiffness (0 = disabled, > 0 = finite stiffness in N/m).
+  float m_fShearStiffness = 500.0f; // [ property ]
+
+  /// AVBD 2-hop bending stiffness (0 = disabled, > 0 = finite stiffness in N/m).
+  float m_fBendStiffness = 0.0f; // [ property ]
+
+  /// Opt-in one-way world collision queries (AVBD only; off by default).
+  bool m_bEnableCollisions = false; // [ property ]
+
+  /// Physics collision layer queried when EnableCollisions is true.
+  plUInt8 m_uiCollisionLayer = 0; // [ property ]
+
+  /// Contact thickness margin (meters) used when EnableCollisions is true.
+  float m_fCollisionMargin = 0.02f; // [ property ]
+
+  /// Coulomb friction coefficient used when EnableCollisions is true.
+  float m_fFriction = 0.5f; // [ property ]
+
   plMaterialResourceHandle m_hMaterial;                              // [ property ]
 
 private:
+  void UpdateCollisionsPreAsync();
   void Update();
   void UpdateClothMesh();
   void SetupCloth();
+  void SyncSolverSettings();
 
   plVec2 m_vSize;
   plVec2 m_vSlack;
   plVec2U32 m_vSegments;
   plBitflags<plClothSheetFlags> m_Flags;
+  plEnum<plPhysicsSimulatorSolver> m_Solver = plPhysicsSimulatorSolver::LegacyVerlet;
 
   plUInt8 m_uiSleepCounter = 0;
   plUInt8 m_uiCheckEquilibriumCounter = 0;

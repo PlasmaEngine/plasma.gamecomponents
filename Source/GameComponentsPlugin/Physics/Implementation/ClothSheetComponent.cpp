@@ -22,7 +22,7 @@ PL_BEGIN_STATIC_REFLECTED_BITFLAGS(plClothSheetFlags, 1)
   PL_ENUM_CONSTANT(plClothSheetFlags::FixedEdgeLeft),
 PL_END_STATIC_REFLECTED_BITFLAGS;
 
-PL_BEGIN_COMPONENT_TYPE(plClothSheetComponent, 1, plComponentMode::Static)
+PL_BEGIN_COMPONENT_TYPE(plClothSheetComponent, 2, plComponentMode::Static)
   {
     PL_BEGIN_PROPERTIES
     {
@@ -32,6 +32,15 @@ PL_BEGIN_COMPONENT_TYPE(plClothSheetComponent, 1, plComponentMode::Static)
       PL_MEMBER_PROPERTY("Damping", m_fDamping)->AddAttributes(new plDefaultValueAttribute(0.5f), new plClampValueAttribute(0.0f, 1.0f)),
       PL_MEMBER_PROPERTY("WindInfluence", m_fWindInfluence)->AddAttributes(new plDefaultValueAttribute(1.0f), new plClampValueAttribute(0.0f, 10.0f)),
       PL_BITFLAGS_ACCESSOR_PROPERTY("Flags", plClothSheetFlags, GetFlags, SetFlags),
+      PL_ENUM_ACCESSOR_PROPERTY("Solver", plPhysicsSimulatorSolver, GetSolver, SetSolver),
+      PL_MEMBER_PROPERTY("SolverIterations", m_uiSolverIterations)->AddAttributes(new plDefaultValueAttribute(0), new plClampValueAttribute(0, 32)),
+      PL_MEMBER_PROPERTY("StretchStiffness", m_fStretchStiffness)->AddAttributes(new plDefaultValueAttribute(0.0f), new plClampValueAttribute(0.0f, 1.0e7f)),
+      PL_MEMBER_PROPERTY("ShearStiffness", m_fShearStiffness)->AddAttributes(new plDefaultValueAttribute(500.0f), new plClampValueAttribute(0.0f, 1.0e7f)),
+      PL_MEMBER_PROPERTY("BendStiffness", m_fBendStiffness)->AddAttributes(new plDefaultValueAttribute(0.0f), new plClampValueAttribute(0.0f, 1.0e7f)),
+      PL_MEMBER_PROPERTY("EnableCollisions", m_bEnableCollisions)->AddAttributes(new plDefaultValueAttribute(false)),
+      PL_MEMBER_PROPERTY("CollisionLayer", m_uiCollisionLayer)->AddAttributes(new plDynamicEnumAttribute("PhysicsCollisionLayer")),
+      PL_MEMBER_PROPERTY("CollisionMargin", m_fCollisionMargin)->AddAttributes(new plDefaultValueAttribute(0.02f), new plClampValueAttribute(0.0f, 0.5f)),
+      PL_MEMBER_PROPERTY("Friction", m_fFriction)->AddAttributes(new plDefaultValueAttribute(0.5f), new plClampValueAttribute(0.0f, 2.0f)),
       PL_RESOURCE_MEMBER_PROPERTY("Material", m_hMaterial)->AddAttributes(new plAssetBrowserAttribute("CompatibleAsset_Material")),
       PL_MEMBER_PROPERTY("Color", m_Color)->AddAttributes(new plDefaultValueAttribute(plColor::White)),
     }
@@ -71,6 +80,28 @@ void plClothSheetComponent::SetSegments(plVec2U32 vVal)
   SetupCloth();
 }
 
+void plClothSheetComponent::SetSolver(plEnum<plPhysicsSimulatorSolver> solver)
+{
+  if (m_Solver == solver)
+    return;
+
+  m_Solver = solver;
+  m_uiSleepCounter = 0;
+  m_Simulator.m_Solver = solver;
+  m_Simulator.ResetAvbdState();
+}
+
+void plClothSheetComponent::SyncSolverSettings()
+{
+  m_Simulator.m_Solver = m_Solver;
+  m_Simulator.m_AvbdSettings.m_uiIterations = m_uiSolverIterations;
+  m_Simulator.m_AvbdSettings.m_fStretchStiffness = m_fStretchStiffness;
+  m_Simulator.m_AvbdSettings.m_fShearStiffness = m_fShearStiffness;
+  m_Simulator.m_AvbdSettings.m_fBendStiffness = m_fBendStiffness;
+  m_Simulator.m_AvbdSettings.m_fContactMargin = m_fCollisionMargin;
+  m_Simulator.m_AvbdSettings.m_fFriction = m_fFriction;
+}
+
 void plClothSheetComponent::SerializeComponent(plWorldWriter& inout_stream) const
 {
   SUPER::SerializeComponent(inout_stream);
@@ -84,12 +115,23 @@ void plClothSheetComponent::SerializeComponent(plWorldWriter& inout_stream) cons
   s << m_Flags;
   s << m_hMaterial;
   s << m_Color;
+
+  // Version 2: per-component solver selection and opt-in AVBD settings.
+  s << m_Solver;
+  s << m_uiSolverIterations;
+  s << m_fStretchStiffness;
+  s << m_fShearStiffness;
+  s << m_fBendStiffness;
+  s << m_bEnableCollisions;
+  s << m_uiCollisionLayer;
+  s << m_fCollisionMargin;
+  s << m_fFriction;
 }
 
 void plClothSheetComponent::DeserializeComponent(plWorldReader& inout_stream)
 {
   SUPER::DeserializeComponent(inout_stream);
-  // const plUInt32 uiVersion = inout_stream.GetComponentTypeVersion(GetStaticRTTI());
+  const plUInt32 uiVersion = inout_stream.GetComponentTypeVersion(GetStaticRTTI());
   auto& s = inout_stream.GetStream();
 
   s >> m_vSize;
@@ -100,6 +142,19 @@ void plClothSheetComponent::DeserializeComponent(plWorldReader& inout_stream)
   s >> m_Flags;
   s >> m_hMaterial;
   s >> m_Color;
+
+  if (uiVersion >= 2)
+  {
+    s >> m_Solver;
+    s >> m_uiSolverIterations;
+    s >> m_fStretchStiffness;
+    s >> m_fShearStiffness;
+    s >> m_fBendStiffness;
+    s >> m_bEnableCollisions;
+    s >> m_uiCollisionLayer;
+    s >> m_fCollisionMargin;
+    s >> m_fFriction;
+  }
 }
 
 void plClothSheetComponent::OnActivated()
@@ -122,6 +177,8 @@ void plClothSheetComponent::OnDeactivated()
   pRenderDataManager->DeleteInstanceData(m_InstanceDataOffset);
 
   m_Simulator.m_Nodes.Clear();
+  m_Simulator.m_NodeContacts.Clear();
+  m_Simulator.ResetAvbdState();
 
   SUPER::OnDeactivated();
 }
@@ -192,10 +249,88 @@ void plClothSheetComponent::SetFlags(plBitflags<plClothSheetFlags> flags)
   SetupCloth();
 }
 
+void plClothSheetComponent::UpdateCollisionsPreAsync()
+{
+  m_Simulator.m_NodeContacts.Clear();
+
+  if (const plAvbdParticleSolver* pAvbd = m_Simulator.GetAvbdSolver())
+  {
+    pAvbd->DebugDraw(GetWorld(), GetOwner()->GetGlobalTransform());
+  }
+
+  if (!m_bEnableCollisions || plResolvePhysicsSimulatorSolver(m_Solver) != plPhysicsSimulatorSolver::AVBD)
+    return;
+
+  if (m_Simulator.m_Nodes.IsEmpty() || GetOwner()->GetVisibilityState() == plVisibilityState::Invisible)
+    return;
+
+  const plPhysicsWorldModuleInterface* pPhysics = GetWorld()->GetModuleReadOnly<plPhysicsWorldModuleInterface>();
+  if (pPhysics == nullptr)
+    return;
+
+  const plTransform tGlobal = GetOwner()->GetGlobalTransform();
+  const plTransform tInvGlobal = tGlobal.GetInverse();
+  const float fMargin = plMath::Max(m_fCollisionMargin, 0.005f);
+
+  // Broad-phase AABB overlap check: skip all per-node sweeps if no world colliders are nearby.
+  plBoundingBox worldBox = plBoundingBox::MakeInvalid();
+  for (const auto& n : m_Simulator.m_Nodes)
+  {
+    worldBox.ExpandToInclude(tGlobal.TransformPosition(plSimdConversion::ToVec3(n.m_vPosition)));
+  }
+
+  if (!worldBox.IsValid())
+    return;
+
+  const plVec3 vExtents = worldBox.GetExtents() + plVec3((fMargin + 0.25f) * 2.0f);
+  const plPhysicsQueryParameters params(m_uiCollisionLayer, plPhysicsShapeType::Static | plPhysicsShapeType::Dynamic | plPhysicsShapeType::Character);
+  if (!pPhysics->OverlapTestBox(vExtents, worldBox.GetCenter(), plTransform::MakeIdentity(), params))
+    return;
+
+  plVec3 vGravityDir = pPhysics->GetGravity();
+  vGravityDir.NormalizeIfNotZero(plVec3(0.0f, 0.0f, -1.0f)).IgnoreResult();
+  const float fMinProbeDist = fMargin + 0.04f;
+
+  for (plUInt32 i = 0; i < m_Simulator.m_Nodes.GetCount(); ++i)
+  {
+    const auto& n = m_Simulator.m_Nodes[i];
+    if (n.m_bFixed)
+      continue;
+
+    const plVec3 vPrevWorld = tGlobal.TransformPosition(plSimdConversion::ToVec3(n.m_vPreviousPosition));
+    const plVec3 vCurWorld = tGlobal.TransformPosition(plSimdConversion::ToVec3(n.m_vPosition));
+    plVec3 vDir = vCurWorld - vPrevWorld;
+    const float fDist = vDir.GetLength();
+    if (fDist > 1.0e-4f)
+    {
+      vDir /= fDist;
+    }
+    else
+    {
+      vDir = vGravityDir;
+    }
+
+    const float fSweepDist = fDist + fMinProbeDist;
+    plPhysicsCastResult hit;
+    if (pPhysics->SweepTestSphere(hit, fMargin, vPrevWorld - vDir * (fMargin * 0.5f), vDir, fSweepDist + fMargin * 0.5f, params))
+    {
+      plAvbdNodeContact& nc = m_Simulator.m_NodeContacts.ExpandAndGetRef();
+      nc.m_uiNodeIndex = i;
+      nc.m_vPoint = tInvGlobal.TransformPosition(hit.m_vPosition);
+      nc.m_vNormal = tInvGlobal.TransformDirection(hit.m_vNormal);
+      nc.m_vNormal.NormalizeIfNotZero(plVec3(0.0f, 0.0f, 1.0f)).IgnoreResult();
+      nc.m_fFriction = m_fFriction;
+      m_uiSleepCounter = 0;
+    }
+  }
+}
+
 void plClothSheetComponent::Update()
 {
   if (m_Simulator.m_Nodes.IsEmpty() || GetOwner()->GetVisibilityState() == plVisibilityState::Invisible)
     return;
+
+  SyncSolverSettings();
 
   {
     plVec3 acc = -GetOwner()->GetLinearVelocity();
@@ -302,6 +437,10 @@ void plClothSheetComponent::SetupCloth()
   if (IsActiveAndSimulating())
   {
     m_uiSleepCounter = 0;
+
+    SyncSolverSettings();
+    m_Simulator.ResetAvbdState();
+    m_Simulator.m_NodeContacts.Clear();
 
     m_Simulator.m_uiWidth = static_cast<plUInt8>(m_vSegments.x + 1);
     m_Simulator.m_uiHeight = static_cast<plUInt8>(m_vSegments.y + 1);
@@ -421,6 +560,14 @@ void plClothSheetComponentManager::Initialize()
   SUPER::Initialize();
 
   {
+    auto desc = PL_CREATE_MODULE_UPDATE_FUNCTION_DESC(plClothSheetComponentManager::UpdateCollisionsPreAsync, this);
+    desc.m_Phase = plWorldUpdatePhase::PreAsync;
+    desc.m_bOnlyUpdateWhenSimulating = true;
+
+    this->RegisterUpdateFunction(desc);
+  }
+
+  {
     auto desc = PL_CREATE_MODULE_UPDATE_FUNCTION_DESC(plClothSheetComponentManager::Update, this);
     desc.m_Phase = plWorldUpdatePhase::Async;
     desc.m_bOnlyUpdateWhenSimulating = true;
@@ -435,6 +582,17 @@ void plClothSheetComponentManager::Initialize()
     desc.m_bOnlyUpdateWhenSimulating = true;
 
     this->RegisterUpdateFunction(desc);
+  }
+}
+
+void plClothSheetComponentManager::UpdateCollisionsPreAsync(const plWorldModule::UpdateContext& context)
+{
+  for (auto it = this->m_ComponentStorage.GetIterator(context.m_uiFirstComponentIndex, context.m_uiComponentCount); it.IsValid(); ++it)
+  {
+    if (it->IsActiveAndInitialized())
+    {
+      it->UpdateCollisionsPreAsync();
+    }
   }
 }
 

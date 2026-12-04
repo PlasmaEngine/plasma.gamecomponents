@@ -8,7 +8,7 @@
 #include <RendererCore/AnimationSystem/Declarations.h>
 
 // clang-format off
-PL_BEGIN_COMPONENT_TYPE(plFakeRopeComponent, 3, plComponentMode::Static)
+PL_BEGIN_COMPONENT_TYPE(plFakeRopeComponent, 4, plComponentMode::Static)
   {
     PL_BEGIN_PROPERTIES
     {
@@ -20,6 +20,14 @@ PL_BEGIN_COMPONENT_TYPE(plFakeRopeComponent, 3, plComponentMode::Static)
       PL_ACCESSOR_PROPERTY("Slack", GetSlack, SetSlack)->AddAttributes(new plDefaultValueAttribute(0.2f)),
       PL_MEMBER_PROPERTY("Damping", m_fDamping)->AddAttributes(new plDefaultValueAttribute(0.5f), new plClampValueAttribute(0.0f, 1.0f)),
       PL_MEMBER_PROPERTY("WindInfluence", m_fWindInfluence)->AddAttributes(new plDefaultValueAttribute(0.2f), new plClampValueAttribute(0.0f, 10.0f)),
+      PL_ENUM_ACCESSOR_PROPERTY("Solver", plPhysicsSimulatorSolver, GetSolver, SetSolver),
+      PL_MEMBER_PROPERTY("SolverIterations", m_uiSolverIterations)->AddAttributes(new plDefaultValueAttribute(0), new plClampValueAttribute(0, 32)),
+      PL_MEMBER_PROPERTY("StretchStiffness", m_fStretchStiffness)->AddAttributes(new plDefaultValueAttribute(0.0f), new plClampValueAttribute(0.0f, 1.0e7f)),
+      PL_MEMBER_PROPERTY("BendStiffness", m_fBendStiffness)->AddAttributes(new plDefaultValueAttribute(0.0f), new plClampValueAttribute(0.0f, 1.0e7f)),
+      PL_MEMBER_PROPERTY("EnableCollisions", m_bEnableCollisions)->AddAttributes(new plDefaultValueAttribute(false)),
+      PL_MEMBER_PROPERTY("CollisionLayer", m_uiCollisionLayer)->AddAttributes(new plDynamicEnumAttribute("PhysicsCollisionLayer")),
+      PL_MEMBER_PROPERTY("CollisionMargin", m_fCollisionMargin)->AddAttributes(new plDefaultValueAttribute(0.02f), new plClampValueAttribute(0.0f, 0.5f)),
+      PL_MEMBER_PROPERTY("Friction", m_fFriction)->AddAttributes(new plDefaultValueAttribute(0.5f), new plClampValueAttribute(0.0f, 2.0f)),
     }
     PL_END_PROPERTIES;
     PL_BEGIN_FUNCTIONS
@@ -39,6 +47,28 @@ PL_END_DYNAMIC_REFLECTED_TYPE;
 plFakeRopeComponent::plFakeRopeComponent() = default;
 plFakeRopeComponent::~plFakeRopeComponent() = default;
 
+void plFakeRopeComponent::SetSolver(plEnum<plPhysicsSimulatorSolver> solver)
+{
+  if (m_Solver == solver)
+    return;
+
+  m_Solver = solver;
+  m_uiPreviewHash = 0;
+  m_uiSleepCounter = 0;
+  m_RopeSim.m_Solver = solver;
+  m_RopeSim.ResetAvbdState();
+}
+
+void plFakeRopeComponent::SyncSolverSettings()
+{
+  m_RopeSim.m_Solver = m_Solver;
+  m_RopeSim.m_AvbdSettings.m_uiIterations = m_uiSolverIterations;
+  m_RopeSim.m_AvbdSettings.m_fStretchStiffness = m_fStretchStiffness;
+  m_RopeSim.m_AvbdSettings.m_fBendStiffness = m_fBendStiffness;
+  m_RopeSim.m_AvbdSettings.m_fContactMargin = m_fCollisionMargin;
+  m_RopeSim.m_AvbdSettings.m_fFriction = m_fFriction;
+}
+
 void plFakeRopeComponent::SerializeComponent(plWorldWriter& inout_stream) const
 {
   SUPER::SerializeComponent(inout_stream);
@@ -54,6 +84,16 @@ void plFakeRopeComponent::SerializeComponent(plWorldWriter& inout_stream) const
   inout_stream.WriteGameObjectHandle(m_hAnchor2);
 
   s << m_fWindInfluence;
+
+  // Version 4: per-component solver selection and opt-in AVBD settings.
+  s << m_Solver;
+  s << m_uiSolverIterations;
+  s << m_fStretchStiffness;
+  s << m_fBendStiffness;
+  s << m_bEnableCollisions;
+  s << m_uiCollisionLayer;
+  s << m_fCollisionMargin;
+  s << m_fFriction;
 }
 
 void plFakeRopeComponent::DeserializeComponent(plWorldReader& inout_stream)
@@ -79,12 +119,26 @@ void plFakeRopeComponent::DeserializeComponent(plWorldReader& inout_stream)
   {
     s >> m_fWindInfluence;
   }
+
+  if (uiVersion >= 4)
+  {
+    s >> m_Solver;
+    s >> m_uiSolverIterations;
+    s >> m_fStretchStiffness;
+    s >> m_fBendStiffness;
+    s >> m_bEnableCollisions;
+    s >> m_uiCollisionLayer;
+    s >> m_fCollisionMargin;
+    s >> m_fFriction;
+  }
 }
 
 void plFakeRopeComponent::OnActivated()
 {
   m_uiPreviewHash = 0;
   m_RopeSim.m_Nodes.Clear();
+  m_RopeSim.m_NodeContacts.Clear();
+  m_RopeSim.ResetAvbdState();
   m_RopeSim.m_fSegmentLength = -1.0f;
 
   m_uiCheckEquilibriumCounter = GetOwner()->GetStableRandomSeed() & 63;
@@ -96,6 +150,8 @@ void plFakeRopeComponent::OnDeactivated()
 {
   // tell the render components, that the rope is gone
   m_RopeSim.m_Nodes.Clear();
+  m_RopeSim.m_NodeContacts.Clear();
+  m_RopeSim.ResetAvbdState();
   SendCurrentPose();
 
   SUPER::OnDeactivated();
@@ -108,6 +164,8 @@ plResult plFakeRopeComponent::ConfigureRopeSimulator()
 
   if (!IsActiveAndInitialized())
     return PL_FAILURE;
+
+  SyncSolverSettings();
 
   plGameObjectHandle hAnchor1 = m_hAnchor1;
   plGameObjectHandle hAnchor2 = m_hAnchor2;
@@ -225,6 +283,79 @@ plResult plFakeRopeComponent::ConfigureRopeSimulator()
   return PL_SUCCESS;
 }
 
+void plFakeRopeComponent::UpdateCollisionsPreAsync()
+{
+  m_RopeSim.m_NodeContacts.Clear();
+
+  if (const plAvbdParticleSolver* pAvbd = m_RopeSim.GetAvbdSolver())
+  {
+    pAvbd->DebugDraw(GetWorld());
+  }
+
+  if (!m_bEnableCollisions || plResolvePhysicsSimulatorSolver(m_Solver) != plPhysicsSimulatorSolver::AVBD)
+    return;
+
+  const plUInt32 uiNumNodes = m_RopeSim.m_Nodes.GetCount();
+  if (uiNumNodes < 2 || GetOwner()->GetVisibilityState() == plVisibilityState::Invisible)
+    return;
+
+  const plPhysicsWorldModuleInterface* pPhysics = GetWorld()->GetModuleReadOnly<plPhysicsWorldModuleInterface>();
+  if (pPhysics == nullptr)
+    return;
+
+  const float fMargin = plMath::Max(m_fCollisionMargin, 0.005f);
+
+  plBoundingBox worldBox = plBoundingBox::MakeInvalid();
+  for (const auto& n : m_RopeSim.m_Nodes)
+  {
+    worldBox.ExpandToInclude(plSimdConversion::ToVec3(n.m_vPosition));
+  }
+
+  if (!worldBox.IsValid())
+    return;
+
+  const plVec3 vExtents = worldBox.GetExtents() + plVec3((fMargin + 0.25f) * 2.0f);
+  const plPhysicsQueryParameters params(m_uiCollisionLayer, plPhysicsShapeType::Static | plPhysicsShapeType::Dynamic | plPhysicsShapeType::Character);
+  if (!pPhysics->OverlapTestBox(vExtents, worldBox.GetCenter(), plTransform::MakeIdentity(), params))
+    return;
+
+  plVec3 vGravityDir = pPhysics->GetGravity();
+  vGravityDir.NormalizeIfNotZero(plVec3(0.0f, 0.0f, -1.0f)).IgnoreResult();
+  const float fMinProbeDist = fMargin + 0.04f;
+
+  const plUInt32 uiFirst = m_RopeSim.m_bFirstNodeIsFixed ? 1u : 0u;
+  const plUInt32 uiEnd = m_RopeSim.m_bLastNodeIsFixed ? (uiNumNodes - 1u) : uiNumNodes;
+
+  for (plUInt32 i = uiFirst; i < uiEnd; ++i)
+  {
+    const plVec3 vPrev = plSimdConversion::ToVec3(m_RopeSim.m_Nodes[i].m_vPreviousPosition);
+    const plVec3 vCur = plSimdConversion::ToVec3(m_RopeSim.m_Nodes[i].m_vPosition);
+    plVec3 vDir = vCur - vPrev;
+    const float fDist = vDir.GetLength();
+    if (fDist > 1.0e-4f)
+    {
+      vDir /= fDist;
+    }
+    else
+    {
+      vDir = vGravityDir;
+    }
+
+    const float fSweepDist = fDist + fMinProbeDist;
+    plPhysicsCastResult hit;
+    if (pPhysics->SweepTestSphere(hit, fMargin, vPrev - vDir * (fMargin * 0.5f), vDir, fSweepDist + fMargin * 0.5f, params))
+    {
+      plAvbdNodeContact& nc = m_RopeSim.m_NodeContacts.ExpandAndGetRef();
+      nc.m_uiNodeIndex = i;
+      nc.m_vPoint = hit.m_vPosition;
+      nc.m_vNormal = hit.m_vNormal;
+      nc.m_vNormal.NormalizeIfNotZero(plVec3(0.0f, 0.0f, 1.0f)).IgnoreResult();
+      nc.m_fFriction = m_fFriction;
+      m_uiSleepCounter = 0;
+    }
+  }
+}
+
 void plFakeRopeComponent::SendPreviewPose()
 {
   if (!IsActiveAndInitialized() || IsActiveAndSimulating())
@@ -254,6 +385,10 @@ void plFakeRopeComponent::SendPreviewPose()
   uiHash = plHashingUtils::xxHash32(&m_fSlack, sizeof(float), uiHash);
   uiHash = plHashingUtils::xxHash32(&m_fDamping, sizeof(float), uiHash);
   uiHash = plHashingUtils::xxHash32(&m_uiPieces, sizeof(plUInt16), uiHash);
+  const plUInt8 uiSolver = static_cast<plUInt8>(m_Solver.GetValue());
+  uiHash = plHashingUtils::xxHash32(&uiSolver, sizeof(plUInt8), uiHash);
+  uiHash = plHashingUtils::xxHash32(&m_fStretchStiffness, sizeof(float), uiHash);
+  uiHash = plHashingUtils::xxHash32(&m_fBendStiffness, sizeof(float), uiHash);
 
   if (uiHash == m_uiPreviewHash)
     return;
@@ -273,6 +408,8 @@ void plFakeRopeComponent::RuntimeUpdate()
 {
   if (ConfigureRopeSimulator().Failed())
     return;
+
+  SyncSolverSettings();
 
   plVec3 acc(0);
 
@@ -477,11 +614,33 @@ void plFakeRopeComponentManager::Initialize()
   SUPER::Initialize();
 
   {
+    auto desc = PL_CREATE_MODULE_UPDATE_FUNCTION_DESC(plFakeRopeComponentManager::UpdateCollisionsPreAsync, this);
+    desc.m_Phase = plWorldModule::UpdateFunctionDesc::Phase::PreAsync;
+    desc.m_bOnlyUpdateWhenSimulating = true;
+
+    this->RegisterUpdateFunction(desc);
+  }
+
+  {
     auto desc = PL_CREATE_MODULE_UPDATE_FUNCTION_DESC(plFakeRopeComponentManager::Update, this);
     desc.m_Phase = plWorldModule::UpdateFunctionDesc::Phase::Async;
     desc.m_bOnlyUpdateWhenSimulating = false;
 
     this->RegisterUpdateFunction(desc);
+  }
+}
+
+void plFakeRopeComponentManager::UpdateCollisionsPreAsync(const plWorldModule::UpdateContext& context)
+{
+  if (!GetWorld()->GetWorldSimulationEnabled())
+    return;
+
+  for (auto it = this->m_ComponentStorage.GetIterator(context.m_uiFirstComponentIndex, context.m_uiComponentCount); it.IsValid(); ++it)
+  {
+    if (it->IsActiveAndInitialized())
+    {
+      it->UpdateCollisionsPreAsync();
+    }
   }
 }
 
