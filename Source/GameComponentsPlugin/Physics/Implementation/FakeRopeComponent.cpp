@@ -374,21 +374,21 @@ void plFakeRopeComponent::SendPreviewPose()
   plUInt32 uiHash = 0;
 
   plVec3 pos = GetOwner()->GetGlobalPosition();
-  uiHash = plHashingUtils::xxHash32(&pos, sizeof(plVec3), uiHash);
+  uiHash = plHashingUtils::FastHash32(&pos, sizeof(plVec3), uiHash);
 
   pos = pAnchor1->GetGlobalPosition();
-  uiHash = plHashingUtils::xxHash32(&pos, sizeof(plVec3), uiHash);
+  uiHash = plHashingUtils::FastHash32(&pos, sizeof(plVec3), uiHash);
 
   pos = pAnchor2->GetGlobalPosition();
-  uiHash = plHashingUtils::xxHash32(&pos, sizeof(plVec3), uiHash);
+  uiHash = plHashingUtils::FastHash32(&pos, sizeof(plVec3), uiHash);
 
-  uiHash = plHashingUtils::xxHash32(&m_fSlack, sizeof(float), uiHash);
-  uiHash = plHashingUtils::xxHash32(&m_fDamping, sizeof(float), uiHash);
-  uiHash = plHashingUtils::xxHash32(&m_uiPieces, sizeof(plUInt16), uiHash);
+  uiHash = plHashingUtils::FastHash32(&m_fSlack, sizeof(float), uiHash);
+  uiHash = plHashingUtils::FastHash32(&m_fDamping, sizeof(float), uiHash);
+  uiHash = plHashingUtils::FastHash32(&m_uiPieces, sizeof(plUInt16), uiHash);
   const plUInt8 uiSolver = static_cast<plUInt8>(m_Solver.GetValue());
-  uiHash = plHashingUtils::xxHash32(&uiSolver, sizeof(plUInt8), uiHash);
-  uiHash = plHashingUtils::xxHash32(&m_fStretchStiffness, sizeof(float), uiHash);
-  uiHash = plHashingUtils::xxHash32(&m_fBendStiffness, sizeof(float), uiHash);
+  uiHash = plHashingUtils::FastHash32(&uiSolver, sizeof(plUInt8), uiHash);
+  uiHash = plHashingUtils::FastHash32(&m_fStretchStiffness, sizeof(float), uiHash);
+  uiHash = plHashingUtils::FastHash32(&m_fBendStiffness, sizeof(float), uiHash);
 
   if (uiHash == m_uiPreviewHash)
     return;
