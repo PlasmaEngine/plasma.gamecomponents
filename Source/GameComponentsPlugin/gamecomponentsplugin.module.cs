@@ -11,7 +11,7 @@ public class GameComponentsPluginModule : ModuleRules
 
         // FreeType (vendored by RmlUi) reads the glyph outlines that plTextMeshComponent extrudes
         // into a mesh. Read out of the SDK rather than vendored: the engine keeps this copy anyway.
-        var freetype = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "RmlUi", "Dependencies", "freetype");
+        var freetype = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "FreeType");
         PrivateIncludePaths.Add(Path.Combine(freetype, "include"));
 
         ConfigureForPlatform(TargetPlatform.Windows, () =>
