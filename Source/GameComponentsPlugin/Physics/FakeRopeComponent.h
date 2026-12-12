@@ -5,7 +5,7 @@
 
 //////////////////////////////////////////////////////////////////////////
 
-class PL_GAMECOMPONENTS_DLL plFakeRopeComponentManager : public plComponentManager<class plFakeRopeComponent, plBlockStorageType::FreeList>
+class PL_GAMECOMPONENTS_DLL plFakeRopeComponentManager : public plComponentManager<class plFakeRopeComponent>
 {
 public:
   plFakeRopeComponentManager(plWorld* pWorld);

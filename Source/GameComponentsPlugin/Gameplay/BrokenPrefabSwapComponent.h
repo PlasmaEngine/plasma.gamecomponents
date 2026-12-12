@@ -7,7 +7,7 @@
 
 struct plMsgDamage;
 
-using plBrokenPrefabSwapComponentManager = plComponentManager<class plBrokenPrefabSwapComponent, plBlockStorageType::Compact>;
+using plBrokenPrefabSwapComponentManager = plComponentManager<class plBrokenPrefabSwapComponent>;
 
 /// \brief Swaps the intact object for a pre-broken prefab once it has taken enough damage.
 ///

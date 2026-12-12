@@ -6,7 +6,7 @@
 
 struct plMsgDestructibleChanged;
 
-using plDestructionRevealComponentManager = plComponentManager<class plDestructionRevealComponent, plBlockStorageType::Compact>;
+using plDestructionRevealComponentManager = plComponentManager<class plDestructionRevealComponent>;
 
 /// \brief Activates its (initially hidden) child objects when a destructible breaks open nearby.
 ///

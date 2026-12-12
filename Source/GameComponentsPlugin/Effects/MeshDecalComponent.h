@@ -19,7 +19,7 @@ PL_DECLARE_REFLECTABLE_TYPE(PL_GAMECOMPONENTS_DLL, plMeshDecalDescription);
 
 ////////////////////////////////////////////////////////////////////////////
 
-using plMeshDecalComponentManager = plComponentManager<class plMeshDecalComponent, plBlockStorageType::Compact>;
+using plMeshDecalComponentManager = plComponentManager<class plMeshDecalComponent>;
 
 class PL_GAMECOMPONENTS_DLL plMeshDecalComponent final : public plComponent
 {

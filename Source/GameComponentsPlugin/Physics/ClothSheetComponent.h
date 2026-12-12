@@ -9,7 +9,7 @@ using plDynamicMeshBufferResourceHandle = plTypedResourceHandle<class plDynamicM
 
 //////////////////////////////////////////////////////////////////////////
 
-class PL_GAMECOMPONENTS_DLL plClothSheetComponentManager : public plComponentManager<class plClothSheetComponent, plBlockStorageType::FreeList>
+class PL_GAMECOMPONENTS_DLL plClothSheetComponentManager : public plComponentManager<class plClothSheetComponent>
 {
 public:
   plClothSheetComponentManager(plWorld* pWorld);

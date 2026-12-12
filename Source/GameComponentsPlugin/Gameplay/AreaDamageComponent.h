@@ -7,9 +7,9 @@
 class plPhysicsWorldModuleInterface;
 struct plPhysicsOverlapResult;
 
-class PL_GAMECOMPONENTS_DLL plAreaDamageComponentManager : public plComponentManager<class plAreaDamageComponent, plBlockStorageType::FreeList>
+class PL_GAMECOMPONENTS_DLL plAreaDamageComponentManager : public plComponentManager<class plAreaDamageComponent>
 {
-  using SUPER = plComponentManager<plAreaDamageComponent, plBlockStorageType::FreeList>;
+  using SUPER = plComponentManager<plAreaDamageComponent>;
 
 public:
   plAreaDamageComponentManager(plWorld* pWorld);

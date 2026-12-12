@@ -34,7 +34,7 @@ struct PL_GAMECOMPONENTS_DLL plTextMeshAlignment
 
 PL_DECLARE_REFLECTABLE_TYPE(PL_GAMECOMPONENTS_DLL, plTextMeshAlignment);
 
-using plTextMeshComponentManager = plComponentManager<class plTextMeshComponent, plBlockStorageType::Compact>;
+using plTextMeshComponentManager = plComponentManager<class plTextMeshComponent>;
 
 /// \brief Turns a string into solid, extruded 3D letters.
 ///

@@ -8,9 +8,9 @@
 
 class plPhysicsWorldModuleInterface;
 
-class plRaycastComponentManager : public plComponentManager<class plRaycastComponent, plBlockStorageType::Compact>
+class plRaycastComponentManager : public plComponentManager<class plRaycastComponent>
 {
-  using SUPER = plComponentManager<class plRaycastComponent, plBlockStorageType::Compact>;
+  using SUPER = plComponentManager<class plRaycastComponent>;
 
 public:
   plRaycastComponentManager(plWorld* pWorld);

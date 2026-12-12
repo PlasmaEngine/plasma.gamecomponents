@@ -636,7 +636,7 @@ plTypedResourceHandle<ResourceType> plHeightfieldComponent::GenerateMesh() const
 //////////////////////////////////////////////////////////////////////////
 
 plHeightfieldComponentManager::plHeightfieldComponentManager(plWorld* pWorld)
-  : plComponentManager<ComponentType, plBlockStorageType::Compact>(pWorld)
+  : plComponentManager<ComponentType>(pWorld)
 {
   plResourceManager::GetResourceEvents().AddEventHandler(plMakeDelegate(&plHeightfieldComponentManager::ResourceEventHandler, this));
 }

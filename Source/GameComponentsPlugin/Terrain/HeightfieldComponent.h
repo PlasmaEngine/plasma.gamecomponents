@@ -18,7 +18,7 @@ using plMeshResourceHandle = plTypedResourceHandle<class plMeshResource>;
 using plMaterialResourceHandle = plTypedResourceHandle<class plMaterialResource>;
 using plImageDataResourceHandle = plTypedResourceHandle<class plImageDataResource>;
 
-class PL_GAMECOMPONENTS_DLL plHeightfieldComponentManager : public plComponentManager<plHeightfieldComponent, plBlockStorageType::Compact>
+class PL_GAMECOMPONENTS_DLL plHeightfieldComponentManager : public plComponentManager<plHeightfieldComponent>
 {
 public:
   plHeightfieldComponentManager(plWorld* pWorld);

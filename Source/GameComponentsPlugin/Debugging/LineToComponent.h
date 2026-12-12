@@ -5,9 +5,9 @@
 #include <Core/World/Component.h>
 #include <Core/World/ComponentManager.h>
 
-class plLineToComponentManager : public plComponentManager<class plLineToComponent, plBlockStorageType::FreeList>
+class plLineToComponentManager : public plComponentManager<class plLineToComponent>
 {
-  using SUPER = plComponentManager<class plLineToComponent, plBlockStorageType::FreeList>;
+  using SUPER = plComponentManager<class plLineToComponent>;
 
 public:
   plLineToComponentManager(plWorld* pWorld);

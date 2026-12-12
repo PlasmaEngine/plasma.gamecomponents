@@ -19,7 +19,7 @@ class PL_GAMECOMPONENTS_DLL plEventMsgSetPowerInput : public plEventMessage
   plUInt16 m_uiNewValue = 0;
 };
 
-using plPowerConnectorComponentManager = plComponentManager<class plPowerConnectorComponent, plBlockStorageType::Compact>;
+using plPowerConnectorComponentManager = plComponentManager<class plPowerConnectorComponent>;
 
 /// \brief This component is for propagating the flow of power in cables or fluid in pipes and determine whether it arrives at a receiver.
 ///
