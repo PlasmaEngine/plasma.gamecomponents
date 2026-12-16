@@ -12,14 +12,14 @@ using PlasmaBuild.Core.Rules;
 
 public static class PlasmaPackageFreetype
 {
-    /// \brief Copies freetype.dll and its licence next to the plugin that loads them.
+    /// \brief Copies freetype.dll (Windows) and its licence next to the plugin that uses them.
     ///
     /// The engine never had a copy step for this - freetype.dll reached Binaries/ by some other
     /// route - so the package does it explicitly rather than inheriting an arrangement that does
     /// not exist out here.
     public static void StageRuntime(BuildContext context)
     {
-        if (context.Platform != TargetPlatform.Windows)
+        if (context.Platform != TargetPlatform.Windows && context.Platform != TargetPlatform.Android)
         {
             return;
         }
@@ -29,8 +29,12 @@ public static class PlasmaPackageFreetype
         var source = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "FreeType");
         var target = PlasmaPackageSdk.PackageBinaryDirectory(context);
 
-        CopyIfDifferent(Path.Combine(source, "win", "x64", "freetype.dll"),
-            Path.Combine(target, "freetype.dll"));
+        // Android compiles FreeType into the plugin, so there is no library to copy, only the licence.
+        if (context.Platform == TargetPlatform.Windows)
+        {
+            CopyIfDifferent(Path.Combine(source, "win", "x64", "freetype.dll"),
+                Path.Combine(target, "freetype.dll"));
+        }
 
         // Listed in PackageDependencies alongside the DLL, so both land in the same component -
         // a component is what gets unpacked as a unit.
