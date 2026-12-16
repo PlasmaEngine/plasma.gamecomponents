@@ -29,5 +29,12 @@ public class GameComponentsPluginModule : ModuleRules
             // the SDK's static FreeType for Apple silicon
             PrivateLibraries.Add(Path.Combine(freetype, "mac", "arm64", "libfreetype.a"));
         });
+
+        // The SDK has no Android FreeType library, so the package's FreeType source is compiled into the plugin.
+        ConfigureForPlatform(TargetPlatform.Android, () =>
+        {
+            PrivateDependencies.Add("FreetypeModule");
+            PlasmaPackageFreetype.StageRuntime(context);
+        });
     }
 }

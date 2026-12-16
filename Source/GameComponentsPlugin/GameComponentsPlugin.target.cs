@@ -13,5 +13,11 @@ public class GameComponentsPluginTarget : TargetRules
         UseAdaptiveUnityBuild = true;
         UseIncrementalLinking = true;
         ExtraModules.Add("GameComponentsPluginModule");
+
+        // Android compiles FreeType into the plugin; Windows links the SDK's freetype.dll.
+        if (context.Platform == TargetPlatform.Android)
+        {
+            ExtraModules.Add("FreetypeModule");
+        }
     }
 }
